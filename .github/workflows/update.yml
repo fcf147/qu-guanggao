@@ -1,0 +1,68 @@
+name: Auto-update Anti-AD config
+
+on:
+  schedule:
+    # 每天北京时间 08:00 (UTC 00:00) 检查上游更新
+    - cron: '0 0 * * *'
+  workflow_dispatch:
+  push:
+    paths:
+      - '.github/workflows/update.yml'
+      - 'make_config.py'
+
+permissions:
+  contents: write
+
+jobs:
+  update:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+
+      - name: Download upstream Anti-AD rules
+        run: |
+          curl -fsSL --retry 3 \
+            https://raw.githubusercontent.com/privacy-protection-tools/anti-AD/master/anti-ad-clash.yaml \
+            -o antiad_source.yaml
+          head -3 antiad_source.yaml
+
+      - name: Read upstream version
+        id: upstream
+        run: |
+          VER=$(grep -o '#VER=[0-9]*' antiad_source.yaml | head -1 | cut -d= -f2)
+          echo "version=$VER" >> "$GITHUB_OUTPUT"
+          echo "上游版本: $VER"
+
+      - name: Compare with local version
+        id: check
+        run: |
+          LOCAL="none"
+          [ -f antiad_version.txt ] && LOCAL=$(tr -d '\r\n' < antiad_version.txt)
+          echo "local=$LOCAL" >> "$GITHUB_OUTPUT"
+          if [ "$LOCAL" = "${{ steps.upstream.outputs.version }}" ]; then
+            echo "changed=false" >> "$GITHUB_OUTPUT"
+            echo "版本未变 (${LOCAL}), 跳过更新"
+          else
+            echo "changed=true" >> "$GITHUB_OUTPUT"
+            echo "版本变化: ${LOCAL} -> ${{ steps.upstream.outputs.version }}"
+          fi
+
+      - name: Generate config
+        if: steps.check.outputs.changed == 'true'
+        run: python3 make_config.py
+
+      - name: Commit and push
+        if: steps.check.outputs.changed == 'true'
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "github-actions[bot]@users.noreply.github.com"
+          git add antiad_source.yaml qu-guanggao.yaml antiad_version.txt
+          git commit -m "chore: sync Anti-AD rules (${{ steps.upstream.outputs.version }})" \
+            || echo "no changes to commit"
+          git push

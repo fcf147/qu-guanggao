@@ -1,0 +1,12 @@
+# 调试截图与临时文件
+*.png
+*.jpg
+*.apk
+
+# 个人隐私: 原 speednode 订阅含节点密码, 绝不入库
+speednodes_original.yaml
+
+# 本地缓存
+__pycache__/
+*.pyc
+.local/
